@@ -75,4 +75,8 @@ client.on(Events.VoiceStateUpdate, (oldState, newState) => sessions.get(newState
 
 process.on('unhandledRejection', err => console.error('[process] unhandled rejection:', err));
 
-client.login(config.DISCORD_TOKEN);
+// A failed login leaves nothing running: exit non-zero so systemd retries (network not ready at boot).
+client.login(config.DISCORD_TOKEN).catch(err => {
+	console.error('[discord] login failed:', err);
+	process.exit(1);
+});
