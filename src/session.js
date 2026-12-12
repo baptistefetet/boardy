@@ -19,7 +19,7 @@ const RECOVERY_MS = 30_000; // voice connection back to Ready
 const RESUBSCRIBE_MS = 1000;
 const REPLAY_MS = 60_000; // per-speaker audio kept to replay a question to GPT-Live
 const PROMPT_TAIL_CHARS = 300;
-const INTERJECTIONS = new Set(['dis', 'hey', 'he', 'eh', 'oh', 'ok', 'okay', 'alors', 'bon']);
+const INTERJECTIONS = new Set(['dis', 'hey', 'he', 'eh', 'oh', 'ah', 'euh', 'heu', 'ok', 'okay', 'alors', 'bon', 'salut']);
 // Word right after the name → transcription slips allowed. None on "tais" and "chut": "mais", "fais", "chat".
 const STOP_WORDS = { stop: 1, arrete: 1, arretez: 1, taisez: 1, silence: 1, suffit: 1, tais: 0, chut: 0 };
 
@@ -45,13 +45,17 @@ function addressed(text, botName) {
 	const name = (normalize(botName).match(/[\p{L}\p{N}]+/u) || [''])[0];
 	if (!name) return null;
 	const tolerance = name.length >= 6 ? 2 : name.length >= 4 ? 1 : 0;
+	// [words, target, slips]: "BoardyBot" may be transcribed as two words, and called by its stem
+	// "Boardy", tried last ("Boardy bot, stop" must leave "stop" alone) with one slip only ("bord").
+	const stem = /^\p{L}{4,}bot$/u.test(name) ? name.slice(0, -3) : '';
+	const targets = [[1, name, tolerance], [2, name, tolerance], ...(stem ? [[1, stem, 1]] : [])];
 	const sentences = normalize(text).split(/[.!?…]+/).map(sentence => sentence.match(/[\p{L}\p{N}]+/gu) || []);
 	for (const [i, words] of sentences.entries()) {
-		const start = INTERJECTIONS.has(words[0]) ? 1 : 0;
-		// "BoardyBot" may be transcribed as two words: try the first one, then the first two joined.
-		for (const count of [1, 2]) {
+		let start = 0;
+		while (INTERJECTIONS.has(words[start])) start++;
+		for (const [count, target, slips] of targets) {
 			const candidate = words.slice(start, start + count);
-			if (candidate.length === count && distance(candidate.join(''), name) <= tolerance) {
+			if (candidate.length === count && distance(candidate.join(''), target) <= slips) {
 				return [...words.slice(start + count), ...sentences.slice(i + 1).flat()];
 			}
 		}
@@ -76,6 +80,7 @@ class GameSession {
 		this.guildId = channel.guild.id;
 		this.game = channel.name;
 		this.botName = channel.guild.members.me.displayName;
+		this.keyword = this.botName.replace(/[\p{C}<>]/gu, '').trim(); // biases gpt-transcribe
 		this.onEnded = onEnded;
 		this.startedAt = new Date();
 		this.transcript = []; // { at, name, text }, in arrival order
@@ -242,8 +247,8 @@ class GameSession {
 		let text;
 		try {
 			const previous = this.transcript.length ? this.transcript[this.transcript.length - 1].text.slice(-PROMPT_TAIL_CHARS) : '';
-			// No keywords: gpt-transcribe was seen writing them out on unclear audio, waking the bot.
-			text = await transcribe(wav(segment.pcm), transcriptionPrompt(this.game, previous));
+			// Without the name as a keyword, "BoardyBot" comes out as "Bodyboard".
+			text = await transcribe(wav(segment.pcm), transcriptionPrompt(this.game, previous), [this.keyword].filter(Boolean));
 		} catch (err) {
 			console.warn('[transcribe] failed:', err.message);
 			return;
@@ -252,15 +257,18 @@ class GameSession {
 		this.transcript.push({ at: segment.at, name: listener.name, text });
 		const rest = this.ending ? null : addressed(text, this.botName);
 		if (!rest) return;
-		if (asksToStop(rest)) this.silence(listener, text);
-		else this.summon(listener, segment, text);
+		const stop = asksToStop(rest);
+		// gpt-transcribe may write the keyword out on unclear audio: duration and level tell a false wake.
+		const audio = `${(bytesToMs(segment.pcm.length) / 1000).toFixed(1)} s, RMS ${Math.round(rms(segment.pcm))}`;
+		console.log(`[session] ${listener.name} ${stop ? 'stopped' : 'summoned'} ${this.botName} (${audio}): ${JSON.stringify(text)}`);
+		if (stop) this.silence();
+		else this.summon(listener, segment);
 	}
 
 	/* --------------------------------------------------------- conversation */
 
 	/** "<name>, stop": end the recap or the conversation, without opening one. */
-	silence(listener, text) {
-		console.log(`[session] ${listener.name} stopped ${this.botName}: ${JSON.stringify(text)}`);
+	silence() {
 		this.stopRecap('stop');
 		if (!this.conversation) return;
 		this.speaker.stop(); // before closing: keeps the closing chime
@@ -268,8 +276,7 @@ class GameSession {
 	}
 
 	/** Replay from the segment holding the wake word: GPT-Live must hear the question. */
-	summon(listener, segment, text) {
-		console.log(`[session] ${listener.name} summoned ${this.botName}: ${JSON.stringify(text)}`);
+	summon(listener, segment) {
 		const later = listener.recent.filter(s => s.at > segment.at).map(s => s.pcm);
 		const replay = [segment.pcm, ...later, ...listener.chunks];
 		if (this.conversation) return this.conversation.summon(listener.userId, replay);
