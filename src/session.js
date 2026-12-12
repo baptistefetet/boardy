@@ -12,7 +12,7 @@ const { transcribe, generate } = require('./openai');
 const { Conversation } = require('./conversation');
 const { Recap } = require('./recap');
 const { time, day, send, notice, fetchBotMessages } = require('./discord');
-const { SUMMARY_TITLE, summaryInstructions, summaryInput, transcriptionPrompt } = require('./prompts');
+const { SUMMARY_TITLE, summaryStory, summaryInstructions, summaryInput, transcriptionPrompt } = require('./prompts');
 
 const DISCONNECTED_MS = 5_000; // voice connection stuck in Disconnected
 const RECOVERY_MS = 30_000; // voice connection back to Ready
@@ -134,11 +134,11 @@ class GameSession {
 		this.narrate();
 	}
 
-	/** GPT-Live tells the previous session's summary, until the first wake word. */
+	/** GPT-Live tells the previous session's story, until the first wake word. */
 	narrate() {
 		const start = this.history.findLastIndex(({ text }) => text.startsWith(SUMMARY_TITLE));
 		if (start < 0 || this.ending || this.conversation) return; // history loads while the session runs
-		const summary = this.history.slice(start).map(({ text }) => text).join('\n'); // its Discord chunks
+		const summary = summaryStory(this.history.slice(start).map(({ text }) => text).join('\n')); // its Discord chunks
 		const recap = this.recap = new Recap(this, summary);
 		console.log(`[session] recap: ${summary.length} characters`);
 		recap.open().catch(err => {

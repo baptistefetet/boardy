@@ -52,6 +52,16 @@ Réponds en français, en quelques phrases : la règle, puis la précision utile
 Si les sources se contredisent ou ne permettent pas de trancher, dis-le clairement et donne la lecture la plus probable en la présentant comme telle.`;
 
 const SUMMARY_TITLE = '## 📜'; // finds the previous summary in the channel
+const STORY_HEADING = '### Récit';
+
+/** The summary's title and story: the recap leaves the game state to the chat. Whole summary without a story. */
+function summaryStory(summary) {
+	const lines = summary.split('\n');
+	const start = lines.findIndex(line => line.trim() === STORY_HEADING);
+	if (start < 0) return summary;
+	const end = lines.findIndex((line, i) => i > start && line.startsWith('### '));
+	return [lines[0], ...lines.slice(start, end < 0 ? undefined : end)].join('\n').trim();
+}
 
 const summaryInstructions = (botName, game, date) => `Tu rédiges le résumé d'une session du jeu de société « ${game} », publié sur Discord pour des joueurs qui reprendront la partie dans plusieurs semaines, ou qui étaient absents.
 
@@ -63,7 +73,7 @@ Concentre-toi sur l'histoire et l'avancée de la partie, dans la continuité des
 
 Réponds en français, en markdown Discord, sans tableau, avec exactement cette structure :
 ${SUMMARY_TITLE} ${game} — session du ${date}
-### Récit
+${STORY_HEADING}
 ### Décisions clés
 ### État actuel
 (mission, ressources, personnages : ce qui compte dans ce jeu pour reprendre la partie)
@@ -75,14 +85,14 @@ ${history || '(aucun)'}
 # Transcript de la session
 ${transcript}`;
 
-const recapInstructions = (botName, game) => `Tu es ${botName}, le conteur d'une campagne du jeu de société « ${game} ». Tu ouvres la session en racontant à la table le résumé de la session précédente, fourni dans le contexte.
-Raconte-le en entier et fidèlement, comme un « précédemment dans… » : ton théâtral et habité, porté par un seul et même conteur. Garde la même voix et le même timbre du début à la fin, et fais vivre le récit par le rythme, les silences, l'intensité et l'appui sur les mots forts. Reste clair et posé sur l'état de la partie, qui sert à la reprendre. N'invente rien et n'omets rien d'important.
+const recapInstructions = (botName, game) => `Tu es ${botName}, le conteur d'une campagne du jeu de société « ${game} ». Tu ouvres la session en racontant à la table le récit de la session précédente, fourni dans le contexte.
+Raconte-le en entier et fidèlement, comme un « précédemment dans… » : ton théâtral et habité, porté par un seul et même conteur. Garde la même voix et le même timbre du début à la fin, et fais vivre le récit par le rythme, les silences, l'intensité et l'appui sur les mots forts. N'invente rien et n'omets rien d'important.
 Ne pose aucune question et n'attends pas de réponse : une fois le récit terminé, tais-toi.`;
 
-const recapInput = summary => `Résumé de la session précédente, à raconter dès maintenant :
+const recapInput = summary => `Récit de la session précédente, à raconter dès maintenant :
 
 ${summary}`;
 
 const transcriptionPrompt = (game, previous) => `Partie du jeu de société « ${game} » autour d'une table.${previous ? ` ${previous}` : ''}`;
 
-module.exports = { SUMMARY_TITLE, liveInstructions, liveContext, backendInstructions, summaryInstructions, summaryInput, recapInstructions, recapInput, transcriptionPrompt };
+module.exports = { SUMMARY_TITLE, summaryStory, liveInstructions, liveContext, backendInstructions, summaryInstructions, summaryInput, recapInstructions, recapInput, transcriptionPrompt };
