@@ -38,8 +38,7 @@ class Conversation {
 		this.closing = null;
 		this.openedAt = new Date();
 		this.speech = '';
-		this.lastSummoned = 0; // last wake word
-		this.lastActive = 0; // the same, or the end of a search holding the call
+		this.lastActive = 0; // last wake word or end of a search holding the call
 		this.delegations = new Map(); // id → { at, holdsOpen, texts }
 		this.idleTimer = null;
 		this.ticker = null;
@@ -130,15 +129,15 @@ class Conversation {
 
 	/** The wake word. */
 	touch() {
-		this.lastSummoned = this.lastActive = Date.now();
+		this.lastActive = Date.now();
 		this.schedule();
 	}
 
 	/**
 	 * Close LIVE_IDLE_MS after the last wake word or end of a holding search. A
-	 * search holds the call up to LIVE_DELEGATION_TIMEOUT_MS after its start, but
-	 * only if it started within LIVE_IDLE_MS of the wake word: searches GPT-Live
-	 * starts on table talk must not keep it awake, nor chain into each other.
+	 * search holds the call up to LIVE_DELEGATION_TIMEOUT_MS after its start if it
+	 * started within LIVE_IDLE_MS of that activity or during a holding search, so
+	 * that follow-up questions need no wake word. "<name>, stop" ends the chain.
 	 */
 	schedule() {
 		if (this.closed) return;
@@ -152,7 +151,7 @@ class Conversation {
 
 	onDelegation(id) {
 		const at = Date.now();
-		const holdsOpen = at - this.lastSummoned <= config.LIVE_IDLE_MS;
+		const holdsOpen = at - this.lastActive <= config.LIVE_IDLE_MS || [...this.delegations.values()].some(d => d.holdsOpen);
 		console.log(`[live] search ${id} started${holdsOpen ? '' : ', not holding the call'}`);
 		this.delegations.set(id, { at, holdsOpen, texts: [] });
 		this.schedule();
