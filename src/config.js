@@ -33,7 +33,7 @@ module.exports = {
 	SEGMENT_MIN_RMS: 100, // below: digital silence, never sent
 
 	// GPT-Live is billed per second open: close it once the exchange is over.
-	LIVE_IDLE_MS: 60_000,
+	LIVE_IDLE_MS: 120_000,
 	LIVE_DELEGATION_TIMEOUT_MS: 5 * 60_000,
 
 	ALONE_TIMEOUT_MS: 10 * 60_000,
