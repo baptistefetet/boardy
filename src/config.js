@@ -19,8 +19,8 @@ module.exports = {
 	LOCALE: 'fr-FR',
 
 	TRANSCRIBE_MODEL: 'gpt-transcribe',
-	LIVE_MODEL: 'gpt-live-1.1',
-	LIVE_VOICE: 'sillage', // French, masculine
+	LIVE_MODEL: 'gpt-live-1.2',
+	LIVE_VOICE: 'sandeul',
 	// Rules searches (GPT-Live backend) and session summaries.
 	TEXT_MODEL: 'gpt-6.2-sol',
 	REASONING_EFFORT: 'xhigh',
