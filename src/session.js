@@ -2,7 +2,9 @@ const {
 	joinVoiceChannel,
 	entersState,
 	createAudioPlayer,
+	AudioPlayerStatus,
 	NoSubscriberBehavior,
+	VoiceConnectionDisconnectReason,
 	VoiceConnectionStatus,
 	EndBehaviorType,
 } = require('@discordjs/voice');
@@ -108,13 +110,27 @@ class GameSession {
 			selfDeaf: false,
 			selfMute: false,
 		});
+		let unavailableSince = performance.now();
+		this.connection.on('stateChange', (previous, state) => {
+			if (previous.status === state.status) return;
+			if (previous.status === VoiceConnectionStatus.Ready) unavailableSince = performance.now();
+			let detail = '';
+			if (state.status === VoiceConnectionStatus.Ready) detail = ` after ${Math.round(performance.now() - unavailableSince)} ms`;
+			if (state.status === VoiceConnectionStatus.Disconnected) detail = ` (${state.closeCode ?? VoiceConnectionDisconnectReason[state.reason]})`;
+			console.log(`[voice] ${this.guildId} ${previous.status} -> ${state.status}${detail}`);
+		});
 		try {
 			await entersState(this.connection, VoiceConnectionStatus.Ready, 15_000);
 		} catch (err) {
 			this.connection.destroy();
 			throw new Error(`could not join the voice channel (permissions?): ${err.message}`);
 		}
-		this.player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Play, maxMissedFrames: 50 } });
+		this.player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause, maxMissedFrames: 50 } });
+		this.player.on('stateChange', (previous, state) => {
+			if (previous.status === AudioPlayerStatus.AutoPaused || state.status === AudioPlayerStatus.AutoPaused) {
+				console.log(`[voice] ${this.guildId} player ${previous.status} -> ${state.status}`);
+			}
+		});
 		this.player.on('error', err => console.warn('[voice] player error:', err.message));
 		this.connection.subscribe(this.player);
 		this.speaker = new Speaker(this.player);
