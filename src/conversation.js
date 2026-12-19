@@ -1,8 +1,7 @@
-const { performance } = require('perf_hooks');
 const config = require('./config');
 const { LiveCall } = require('./live');
 const { liveInstructions, liveContext, backendInstructions } = require('./prompts');
-const { RATE, msToBytes } = require('./audio');
+const { RATE, msToBytes, CHIME_OPEN, CHIME_CLOSE } = require('./audio');
 
 // Startup history is capped at 8,192 rendered tokens by default: at 3 characters
 // per token at worst, these caps stay near 6,000.
@@ -14,38 +13,31 @@ const FRAME_MS = 20;
 const FRAME_BYTES = msToBytes(FRAME_MS);
 const SILENCE = Buffer.alloc(FRAME_BYTES);
 const JITTER_FRAMES = 2; // queued before speech resumes after silence
-const BACKLOG_FRAMES = 10; // above: drain faster (replayed question)
-const CATCH_UP_EVERY = 5; // with a backlog, one extra frame every 5 slots: 1.2× real time, GPT-Live's input cap
-const MAX_LAG_FRAMES = 50; // after an event-loop stall, skip rather than flood
+const MAX_QUEUE_FRAMES = 500 / FRAME_MS; // bound latency after a stall
 
 const tail = (text, max) => (text.length > max ? text.slice(-max) : text);
 
 /**
- * One GPT-Live exchange, opened by the wake word and closed when idle.
- * GPT-Live hears a single Discord user, the `target`: the one who said the wake
- * word, starting with a replay of the question. Its input is a continuous stream
- * paced at the sample rate, silence included: Discord sends nothing while nobody
- * talks, and GPT-Live needs that silence to detect the end of a turn.
- * Rules searches run on OpenAI's side (Responses delegation); this class only
- * logs their answer.
+ * One GPT-Live exchange. From the rising chime, stream the caller's audio in
+ * real time. Fill gaps with silence so GPT-Live can detect the end of a turn.
+ * Rules searches run on OpenAI's side (Responses delegation).
  */
 class Conversation {
-	constructor(session, target, replay) {
+	constructor(session, target) {
 		this.session = session;
 		this.target = target;
 		this.call = null;
 		this.closed = false;
 		this.closing = null;
-		this.openedAt = new Date();
+		this.openedAt = null;
 		this.speech = '';
-		this.lastActive = 0; // last wake word or end of a search holding the call
+		this.lastActive = 0; // last activation or end of a search holding the call
 		this.delegations = new Map(); // id → { at, holdsOpen, texts }
 		this.idleTimer = null;
 		this.ticker = null;
 		this.queue = []; // 20 ms frames
 		this.partial = Buffer.alloc(0);
 		this.primed = false;
-		for (const pcm of replay) this.write(pcm);
 	}
 
 	async open() {
@@ -75,69 +67,69 @@ class Conversation {
 			},
 		});
 		this.call.on('audio', pcm => {
-			if (this.closed || session.ending) return;
+			if (!this.ticker || session.ending) return;
 			session.speaker.write(pcm); // not activity: GPT-Live streams near-silence while idle
 		});
 		this.call.on('speech', delta => { this.speech += delta; });
 		this.call.on('delegation', id => this.onDelegation(id));
 		this.call.on('backend', (id, event) => this.onBackend(id, event));
-		this.call.on('closed', () => this.close());
+		this.call.on('closed', () => {
+			if (this.call.started) this.close(); // setup failures are reported by open()'s caller
+		});
 		await this.call.open();
-		if (this.closed) return;
+		if (this.closed || session.ending) return;
+		this.openedAt = new Date();
 		this.startInput();
-		this.touch();
+		this.summon(this.target);
 	}
 
 	write(pcm) {
-		if (this.closed) return;
+		if (!this.ticker) return; // ignore audio until session.started
 		let data = this.partial.length ? Buffer.concat([this.partial, pcm]) : pcm;
 		while (data.length >= FRAME_BYTES) {
 			this.queue.push(data.subarray(0, FRAME_BYTES));
 			data = data.subarray(FRAME_BYTES);
 		}
 		this.partial = data;
+		if (this.queue.length > MAX_QUEUE_FRAMES) this.queue.splice(0, this.queue.length - MAX_QUEUE_FRAMES);
 	}
 
+	/** Pace one frame per deadline. Correct timer drift and skip missed slots after a stall. */
 	startInput() {
-		const start = performance.now();
-		let sent = 0;
-		this.ticker = setInterval(() => {
-			const due = Math.floor((performance.now() - start) / FRAME_MS);
-			if (due - sent > MAX_LAG_FRAMES) sent = due - 1;
-			for (; sent < due; sent++) this.call.appendAudio(this.nextFrames(sent));
-		}, FRAME_MS);
+		let next = performance.now() + FRAME_MS;
+		const tick = () => {
+			const now = performance.now();
+			if (now - next >= FRAME_MS) next = now;
+			next += FRAME_MS;
+			this.ticker = setTimeout(tick, next - now);
+			this.call.appendAudio(this.nextFrame());
+		};
+		this.ticker = setTimeout(tick, FRAME_MS);
 	}
 
-	nextFrames(slot) {
+	nextFrame() {
 		if (!this.queue.length) this.primed = false;
 		else if (this.queue.length >= JITTER_FRAMES) this.primed = true;
-		if (!this.primed) return SILENCE;
-		const extra = this.queue.length > BACKLOG_FRAMES && slot % CATCH_UP_EVERY === 0;
-		return Buffer.concat(this.queue.splice(0, extra ? 2 : 1));
+		return this.primed ? this.queue.shift() : SILENCE;
 	}
 
-	/** The wake word again: keep the call open, and listen to whoever said it. */
-	summon(target, replay) {
-		if (target !== this.target) {
-			this.target = target;
-			this.queue = [];
-			this.partial = Buffer.alloc(0);
-			for (const pcm of replay) this.write(pcm);
-		}
-		this.touch();
-	}
-
-	/** The wake word. */
-	touch() {
+	/** During setup only the target changes. Once ready, cue the player to speak. */
+	summon(target) {
+		this.target = target;
+		if (!this.ticker) return;
+		this.queue = [];
+		this.partial = Buffer.alloc(0);
+		this.primed = false;
 		this.lastActive = Date.now();
 		this.schedule();
+		this.session.speaker.write(CHIME_OPEN);
 	}
 
 	/**
-	 * Close LIVE_IDLE_MS after the last wake word or end of a holding search. A
+	 * Close LIVE_IDLE_MS after the last activation or end of a holding search. A
 	 * search holds the call up to LIVE_DELEGATION_TIMEOUT_MS after its start if it
 	 * started within LIVE_IDLE_MS of that activity or during a holding search, so
-	 * that follow-up questions need no wake word. "<name>, stop" ends the chain.
+	 * that follow-up questions need no activation. "<name>, stop" ends the chain.
 	 */
 	schedule() {
 		if (this.closed) return;
@@ -177,10 +169,12 @@ class Conversation {
 
 	/** Resolves once GPT-Live has finalized, so its last transcript deltas are kept. */
 	close() {
-		if (!this.closing) {
+		if (!this.closed) {
 			this.closed = true;
 			clearTimeout(this.idleTimer);
-			clearInterval(this.ticker);
+			clearTimeout(this.ticker);
+			if (this.ticker && !this.session.ending) this.session.speaker.write(CHIME_CLOSE);
+			this.ticker = null;
 			this.queue = [];
 			this.closing = (this.call ? this.call.close() : Promise.resolve()).then(() => this.session.onConversationClosed(this));
 			this.session.onConversationClosing(this);

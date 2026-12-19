@@ -23,7 +23,7 @@ const chime = notes => Buffer.concat(notes.map(([freq, ms]) => {
 	}
 	return out;
 }));
-const CHIME_OPEN = chime([[660, 90], [990, 180]]); // rising: GPT-Live opens
+const CHIME_OPEN = chime([[660, 90], [990, 180]]); // rising: GPT-Live is listening
 const CHIME_CLOSE = chime([[990, 90], [660, 180]]); // falling: it no longer listens
 
 /** 48 kHz stereo → 24 kHz mono: average each pair of stereo frames. */

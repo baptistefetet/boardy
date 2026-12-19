@@ -52,7 +52,7 @@ async function handleCommand(interaction) {
 		if (sessions.get(interaction.guildId) === session) sessions.delete(interaction.guildId);
 		throw err;
 	}
-	await interaction.editReply(`🎲 Session de **${channel.name}** lancée. Commencez une phrase par « ${session.botName} » pour me poser une question.`);
+	await interaction.editReply(`🎲 Session de **${channel.name}** lancée. Dites « ${session.botName}, écoute », attendez le bip montant, puis posez votre question. Dites « ${session.botName}, stop » pour couper le récit ou fermer l’écoute.`);
 }
 
 client.once(Events.ClientReady, async () => {

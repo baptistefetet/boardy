@@ -12,8 +12,8 @@ const MAX_MS = 10 * 60_000; // billing guard
 /**
  * GPT-Live tells the previous session's summary at session start. Its audio
  * comes in real time and it keeps streaming near-silence once done, so the call
- * closes after QUIET_MS without voiced audio. It hears only silence: table talk
- * must not interrupt it; the wake word, seen in the transcript, stops it instead.
+ * closes after QUIET_MS without voiced audio. It hears only silence so that
+ * only an explicit voice command in the transcript can interrupt it.
  */
 class Recap {
 	constructor(session, summary) {
