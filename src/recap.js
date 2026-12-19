@@ -40,7 +40,13 @@ class Recap {
 			session.speaker.write(pcm);
 			if (rms(pcm) >= config.SEGMENT_MIN_RMS) this.arm(QUIET_MS, 'told');
 		});
-		this.call.on('closed', () => this.close('call closed'));
+		let speech = '';
+		this.call.on('speech', delta => { speech += delta; });
+		this.call.once('closed', () => {
+			this.close('call closed');
+			const text = speech.trim();
+			console.log(text ? `[recap] said: ${JSON.stringify(text)}` : '[recap] no transcript');
+		});
 		await this.call.open();
 		if (this.closed) return this.call.close();
 		this.ticker = setInterval(() => this.call.appendAudio(SILENCE), FRAME_MS);
