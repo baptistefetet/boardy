@@ -10,6 +10,11 @@ for (const name of ['DISCORD_TOKEN', 'OPENAI_API_KEY']) {
 	if (!process.env[name]) throw new Error(`${name} is missing (see .env.example)`);
 }
 
+const SERVICE_TIER = process.env.SERVICE_TIER?.trim() || 'priority';
+if (!['default', 'priority', 'auto', 'ultrafast'].includes(SERVICE_TIER)) {
+	throw new Error('Invalid SERVICE_TIER (see .env.example)');
+}
+
 module.exports = {
 	DISCORD_TOKEN: process.env.DISCORD_TOKEN,
 	OPENAI_API_KEY: process.env.OPENAI_API_KEY,
@@ -24,7 +29,7 @@ module.exports = {
 	// Rules searches (GPT-Live backend) and session summaries.
 	TEXT_MODEL: 'gpt-6.2-sol',
 	REASONING_EFFORT: 'xhigh',
-	SERVICE_TIER: 'priority', // "Fast" mode
+	SERVICE_TIER,
 
 	// Transcription segments: cut after a pause in the speaker's packets, or at the max length.
 	SEGMENT_GAP_MS: 700,

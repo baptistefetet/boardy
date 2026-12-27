@@ -35,6 +35,8 @@ cp .env.example .env    # fill in DISCORD_TOKEN and OPENAI_API_KEY
 npm start
 ```
 
+For standard pricing on rules searches and summaries, set `SERVICE_TIER=default` in `.env` and restart Boardy. See [`.env.example`](.env.example) for all options.
+
 ## Tips
 
 - On the phone in the voice channel, keep echo cancellation on, so the bot does not hear itself.

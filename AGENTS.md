@@ -9,7 +9,7 @@ Discord voice bot for long board game sessions played around one table, with a s
 ## Architecture
 
 - **Stack**: CommonJS, Node ≥ 22 (`fetch`, `FormData`, `process.loadEnvFile`). Dependencies: `discord.js`, `@discordjs/voice` (DAVE end-to-end encryption through its `@snazzah/davey` dependency), `@discordjs/opus`, `ws`. No OpenAI SDK.
-- **Everything goes through one OpenAI API key** (`OPENAI_API_KEY`); models and tiers are constants in `src/config.js`.
+- **Everything goes through one OpenAI API key** (`OPENAI_API_KEY`). Models are set in `src/config.js`.
 
 ```
 src/index.js         Discord client, /boardy command, one GameSession per guild
@@ -31,7 +31,7 @@ src/prompts.js       All French prompts
 - **Voice commands** use the server display name read at session start. It is gpt-transcribe's only keyword and can appear on unclear audio. Only a standalone « BoardyBot, écoute » segment opens GPT-Live. `voiceCommand` tolerates spelling slips in the full name and ignores accents and punctuation. « BoardyBot, stop » and its variants (`STOP_WORDS`, also « Boardy, stop ») interrupt the recap or close GPT-Live. Commands are logged with duration and RMS. Late transcriptions cannot override newer commands.
 - **GPT-Live** (`gpt-live-1.2`, Sandeul voice) is billed per second open. On `session.started`, `Conversation` plays a rising chime and starts streaming only the caller's live audio, one frame every 20 ms. Silence fills gaps so GPT-Live can detect the end of a turn. Repeating the command selects the new caller and signals readiness again. The first question and direct follow-ups need no name. Startup context is capped at 8,192 rendered tokens by default, hence the character caps in `conversation.js`. Speech is logged and joins the transcript under the bot's name on `session.closed`.
 - **Idle close** plays a falling chime `LIVE_IDLE_MS` after activation or the end of a search that held the call open. A search started within that window or during another holding search keeps the call open for up to `LIVE_DELEGATION_TIMEOUT_MS` from its start. Output audio does not reset the timer because GPT-Live streams near-silence when idle. « BoardyBot, stop » closes the call immediately.
-- **Rules searches**: GPT-Live delegates every rules question and answers from context only about the game state. They run on OpenAI's side (Responses delegation: `gpt-6.2-sol`, xhigh, `priority` tier, `web_search`). The client only reads the nested `response.output_item.done` / terminal events to log the answer. Nothing is posted: GPT-Live speaks it, and its speech joins the transcript.
+- **Rules searches**: GPT-Live delegates every rules question and answers from context only about the game state. They run on OpenAI's side (Responses delegation: `gpt-6.2-sol`, xhigh, `web_search`). The client only reads the nested `response.output_item.done` / terminal events to log the answer. Nothing is posted: GPT-Live speaks it, and its speech joins the transcript.
 - **Audio out**: the primary WebSocket has no end-of-audio or interruption event. `Speaker` opens one Opus resource per burst and ends it once drained and quiet. It replaces a dropped resource on the next chunk. Barge-in cannot flush queued audio. The player pauses while the Discord connection is unavailable and resumes queued speech and chimes on Ready. `[voice]` logs connection transitions, time to Ready and player transitions into and out of AutoPaused.
 - **End**: `/boardy` again, 3 min alone in the channel, or a lost voice connection (Disconnected for 5 s, any other non-Ready state for 30 s). The bot leaves at once, then waits for pending transcriptions and finalizing conversations, then summarizes. A failed summary posts the transcript as a file: it is the only copy.
 
@@ -43,4 +43,4 @@ src/prompts.js       All French prompts
 
 ## Config
 
-`.env` (see `.env.example`): `DISCORD_TOKEN`, `OPENAI_API_KEY`. `.env` is gitignored — the repository is public.
+`.env` requires `DISCORD_TOKEN` and `OPENAI_API_KEY`. Optional `SERVICE_TIER` controls rules searches and summaries (see `.env.example`). `.env` is gitignored — the repository is public.
